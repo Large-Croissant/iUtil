@@ -41,16 +41,22 @@ cargo build --release
 1. Choose **Existing iOS backup folder** and select a backup, or choose
    **Connected iPhone over USB**, plug in the iPhone, and press **Find iPhones**.
 2. If the backup is encrypted, enter its password. The same applies when the
-   iPhone has encrypted backups turned on. Passwords are used only in memory for
-   this export and are never saved.
+   iPhone has encrypted backups turned on. Passwords are used only in memory
+   while iUtil is open and are never saved.
 3. Pick an output folder and the formats you want.
-4. Press **Export messages**.
+4. Press **Export all messages**, or press **Load conversations** to pick a
+   single conversation first.
 
 A USB export makes a full temporary backup first, reads the Messages database
-from it, and deletes the temporary backup when the export finishes. iOS decides
+from it, and deletes the temporary backup when the export finishes. **Load
+conversations** keeps that temporary backup while iUtil is open, so you can
+export one chat at a time without backing up the iPhone again. iOS decides
 whether that backup is encrypted. If it is, iUtil needs the iPhone's backup
 password to read it. The password is never sent to the phone, and iUtil never
 turns encryption on, turns it off, or changes the password.
+
+Single-conversation exports go to their own subfolder, named after the
+conversation, so they do not overwrite a full export.
 
 ## What gets exported
 
@@ -66,6 +72,10 @@ turns encryption on, turns it off, or changes the password.
   on the PC is stale. Unlock the iPhone, keep it connected, and export again.
   iUtil asks the iPhone to trust the computer again; tap **Trust** and enter the
   passcode if asked.
+- **"The iPhone was locked when the backup started"**: unlock the iPhone and
+  keep it unlocked while the backup runs. If the screen sleeps during a long
+  backup, temporarily set **Settings > Display & Brightness > Auto-Lock >
+  Never**, then change it back afterwards.
 - **"Encrypted backups are turned on..."**: enter the iPhone's backup password.
   This is the password set in iTunes/Finder or the Apple Devices app, not the
   device passcode.
@@ -76,10 +86,10 @@ turns encryption on, turns it off, or changes the password.
 
 iMessage data is highly sensitive. This project:
 
-- never stores backup passwords; they are used in memory for the current export
+- never stores backup passwords; they are used in memory while iUtil is open
 - never changes your iPhone's backup encryption settings
 - keeps temporary USB backups in the system temporary folder and removes them
-  after the export
+  when iUtil closes or the source changes
 - does not log message contents by default
 - does not include telemetry or network access beyond talking to the local
   Apple device service

@@ -182,12 +182,9 @@ async fn backup_device_async(
 
     if let Some(response) = &response
         && let Some(error) = response.get("ErrorCode")
+        && error.as_unsigned_integer() != Some(0)
     {
-        let description = response
-            .get("ErrorDescription")
-            .and_then(|value| value.as_string())
-            .unwrap_or("no description");
-        bail!("The iPhone refused the backup: {error:?} ({description})");
+        return Err(backup_refused(response));
     }
 
     let backup_dir = destination.join(udid);
@@ -230,6 +227,33 @@ fn backup_is_encrypted(manifest_path: &Path) -> Result<bool> {
         .and_then(|dictionary| dictionary.get("IsEncrypted"))
         .and_then(plist::Value::as_boolean)
         .unwrap_or(false))
+}
+
+/// Turn the device's final backup response into an actionable message.
+fn backup_refused(response: &plist::Dictionary) -> anyhow::Error {
+    let code = response
+        .get("ErrorCode")
+        .and_then(plist::Value::as_unsigned_integer);
+    let description = response
+        .get("ErrorDescription")
+        .and_then(plist::Value::as_string)
+        .unwrap_or("no description");
+
+    // MBErrorDomain/208 is "Device locked". iOS refuses the whole backup when
+    // the phone locks at the start, which is easy to hit if the screen sleeps
+    // while the user is reading the trust prompt.
+    if code == Some(208) || description.contains("Device locked") {
+        anyhow!(
+            "The iPhone was locked when the backup started, so it refused. Unlock it and keep \
+             it unlocked while the backup runs. Temporarily setting Settings > Display & \
+             Brightness > Auto-Lock > Never helps with long backups."
+        )
+    } else {
+        let code = code
+            .map(|code| code.to_string())
+            .unwrap_or_else(|| "unknown".to_owned());
+        anyhow!("The iPhone refused the backup: code {code} ({description})")
+    }
 }
 
 /// A pairing record and whether it came from Apple's device-service cache.
@@ -586,6 +610,34 @@ mod tests {
         }
 
         assert_eq!(updates, vec![0.5]);
+    }
+
+    #[test]
+    fn locked_device_gets_a_clear_message() {
+        let mut response = plist::Dictionary::new();
+        response.insert("ErrorCode".to_owned(), plist::Value::from(208u64));
+        response.insert(
+            "ErrorDescription".to_owned(),
+            plist::Value::String("Device locked (MBErrorDomain/208)".to_owned()),
+        );
+
+        let message = backup_refused(&response).to_string();
+        assert!(message.contains("locked"), "{message}");
+        assert!(message.contains("Unlock"), "{message}");
+    }
+
+    #[test]
+    fn other_backup_errors_keep_the_device_code() {
+        let mut response = plist::Dictionary::new();
+        response.insert("ErrorCode".to_owned(), plist::Value::from(17u64));
+        response.insert(
+            "ErrorDescription".to_owned(),
+            plist::Value::String("Something else".to_owned()),
+        );
+
+        let message = backup_refused(&response).to_string();
+        assert!(message.contains("code 17"), "{message}");
+        assert!(message.contains("Something else"), "{message}");
     }
 
     #[test]

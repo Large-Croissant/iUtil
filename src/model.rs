@@ -33,6 +33,18 @@ pub struct SourceInfo {
     pub attachment_count: usize,
 }
 
+/// A conversation shown in the picker before a full export is built.
+#[derive(Debug, Clone)]
+pub struct ChatSummary {
+    pub id: i32,
+    pub name: String,
+    pub identifier: String,
+    pub service: Option<String>,
+    pub participants: Vec<String>,
+    pub message_count: i64,
+    pub last_activity: Option<String>,
+}
+
 #[derive(Debug, Serialize)]
 pub struct ChatRecord {
     pub id: i32,
