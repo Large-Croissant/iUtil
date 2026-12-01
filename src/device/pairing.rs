@@ -112,10 +112,10 @@ struct Certificates {
 impl Certificates {
     /// Build a root CA, a host leaf, and a device leaf for the iPhone's key.
     ///
-    /// The shape matches pymobiledevice3's `ca.py`: empty subject and issuer
-    /// names, serial 1 (libimobiledevice uses 0; iOS accepts either), SHA-256
-    /// signatures, `BasicConstraints` on every certificate, `KeyUsage` on the
-    /// leaves, and a `SubjectKeyIdentifier` on the device certificate only.
+    /// The shape matches libimobiledevice's `userpref.c`: empty subject and
+    /// issuer names, serial 0, SHA-256 signatures, `BasicConstraints` on every
+    /// certificate, `KeyUsage` on the leaves, and a `SubjectKeyIdentifier` on
+    /// the device certificate only.
     fn generate(device_public_key_pem: &[u8]) -> Result<Self> {
         let device_public_key = parse_device_public_key(device_public_key_pem)?;
         let mut rng = OsRng;
@@ -199,7 +199,7 @@ fn self_signed_root(key: &RsaPrivateKey, validity: Validity) -> Result<String> {
     let signer = SigningKey::<Sha256>::new(key.clone());
     let mut builder = CertificateBuilder::new(
         Profile::Manual { issuer: None },
-        SerialNumber::new(&[1]).context("Unable to create a certificate serial number")?,
+        SerialNumber::from(0u64),
         validity,
         Name::default(),
         SubjectPublicKeyInfo::from_key(RsaPublicKey::from(key))
@@ -233,7 +233,7 @@ fn leaf_certificate(
     let signer = SigningKey::<Sha256>::new(root_key.clone());
     let mut builder = CertificateBuilder::new(
         Profile::Manual { issuer },
-        SerialNumber::new(&[1]).context("Unable to create a certificate serial number")?,
+        SerialNumber::from(0u64),
         validity,
         root_name.clone(),
         SubjectPublicKeyInfo::from_key(subject_key.clone())
@@ -545,6 +545,11 @@ mod tests {
         assert_eq!(root.tbs_certificate.subject, root.tbs_certificate.issuer);
         assert_eq!(host.tbs_certificate.issuer, root.tbs_certificate.subject);
         assert_eq!(device.tbs_certificate.issuer, root.tbs_certificate.subject);
+
+        // libimobiledevice uses serial 0 on all three certificates.
+        assert_eq!(root.tbs_certificate.serial_number.as_bytes(), &[0]);
+        assert_eq!(host.tbs_certificate.serial_number.as_bytes(), &[0]);
+        assert_eq!(device.tbs_certificate.serial_number.as_bytes(), &[0]);
 
         let root_extensions = root.tbs_certificate.extensions.as_deref().unwrap_or(&[]);
         assert!(root_extensions.iter().any(|extension| {
