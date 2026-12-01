@@ -23,6 +23,8 @@ use idevice::{
 
 use crate::model::Progress;
 
+mod pairing;
+
 /// One iPhone currently known to Apple's device service.
 #[derive(Debug, Clone)]
 pub struct DeviceSummary {
@@ -331,21 +333,13 @@ async fn pair_device(
         .get_buid()
         .await
         .context("Unable to read the host identifier from Apple's device service")?;
-    let host_id = uuid::Uuid::new_v4().to_string();
 
     let idevice = connection
         .connect_to_device(device.device_id, LockdownClient::LOCKDOWND_PORT, "iUtil")
         .await
         .context("Unable to connect to the iPhone's pairing service")?;
-    let mut lockdown = LockdownClient::new(idevice);
 
-    let pairing = tokio::time::timeout(
-        Duration::from_secs(180),
-        lockdown.pair(host_id, system_buid, Some("iUtil")),
-    )
-    .await
-    .map_err(|_| anyhow!("Timed out waiting for the iPhone. Unlock it, tap Trust, and try again."))?
-    .context("Pairing with the iPhone failed. Unlock it and tap Trust when the prompt appears.")?;
+    let pairing = pairing::pair(idevice, system_buid, &device.udid, on_progress).await?;
 
     // Cache the record so future runs do not need the trust prompt. Some
     // versions of Apple's device service reject this; the pairing still works

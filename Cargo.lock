@@ -2134,12 +2134,14 @@ dependencies = [
  "imessage-database",
  "plist",
  "rfd",
+ "rsa",
  "serde",
  "serde_json",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
  "uuid",
+ "x509-cert",
 ]
 
 [[package]]
