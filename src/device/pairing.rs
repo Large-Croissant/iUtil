@@ -628,4 +628,79 @@ mod tests {
                 .starts_with(b"-----BEGIN PRIVATE KEY-----")
         );
     }
+
+    async fn read_frame<R>(reader: &mut R) -> Value
+    where
+        R: tokio::io::AsyncRead + Unpin,
+    {
+        let mut header = [0u8; 4];
+        reader.read_exact(&mut header).await.expect("read length");
+        let mut payload = vec![0u8; u32::from_be_bytes(header) as usize];
+        reader.read_exact(&mut payload).await.expect("read payload");
+        plist::from_bytes(&payload).expect("response plist")
+    }
+
+    async fn write_frame<W>(writer: &mut W, value: &Value)
+    where
+        W: tokio::io::AsyncWrite + Unpin,
+    {
+        let mut payload = Vec::new();
+        value.to_writer_xml(&mut payload).expect("encode response");
+        writer
+            .write_all(&(payload.len() as u32).to_be_bytes())
+            .await
+            .expect("write length");
+        writer.write_all(&payload).await.expect("write payload");
+        writer.flush().await.expect("flush");
+    }
+
+    #[tokio::test]
+    async fn get_value_uses_lockdown_framing() {
+        let (client, mut server) = tokio::io::duplex(64 * 1024);
+        let server = tokio::spawn(async move {
+            let request = read_frame(&mut server).await;
+            let request = request.as_dictionary().expect("request dictionary");
+            assert_eq!(request["Label"].as_string(), Some(LABEL));
+            assert_eq!(request["Request"].as_string(), Some("GetValue"));
+            assert_eq!(request["Key"].as_string(), Some("DevicePublicKey"));
+
+            let mut response = Dictionary::new();
+            response.insert("Value".to_owned(), Value::Data(b"public key".to_vec()));
+            write_frame(&mut server, &Value::Dictionary(response)).await;
+        });
+
+        let mut socket: Box<dyn ReadWrite> = Box::new(client);
+        let value = get_value(&mut socket, "DevicePublicKey")
+            .await
+            .expect("read value");
+        assert_eq!(value.as_data(), Some(&b"public key"[..]));
+        server.await.expect("server task");
+    }
+
+    #[tokio::test]
+    async fn pair_retries_while_the_dialog_is_pending() {
+        let (client, mut server) = tokio::io::duplex(64 * 1024);
+        let server = tokio::spawn(async move {
+            for attempt in 0..2 {
+                let _ = read_frame(&mut server).await;
+                let mut response = Dictionary::new();
+                if attempt == 0 {
+                    response.insert(
+                        "Error".to_owned(),
+                        Value::String("PairingDialogResponsePending".to_owned()),
+                    );
+                } else {
+                    response.insert("EscrowBag".to_owned(), Value::Data(vec![9, 9]));
+                }
+                write_frame(&mut server, &Value::Dictionary(response)).await;
+            }
+        });
+
+        let mut socket: Box<dyn ReadWrite> = Box::new(client);
+        let response = exchange_pair(&mut socket, &Value::Dictionary(Dictionary::new()))
+            .await
+            .expect("pair response");
+        assert_eq!(response["EscrowBag"].as_data(), Some(&[9, 9][..]));
+        server.await.expect("server task");
+    }
 }
